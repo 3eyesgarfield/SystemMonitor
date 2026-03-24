@@ -517,11 +517,32 @@ class MonitorApp(tk.Tk):
     def _gather():
         cpu = psutil.cpu_percent(interval=0.5)
 
+        # ── CPU 温度 ────────────────────────────────────────────
+        cpu_temp = None
+        try:
+            temps = psutil.sensors_temperatures()
+            if temps:
+                for key in ('coretemp', 'k10temp', 'cpu_thermal', 'cpu-thermal',
+                            'acpitz', 'it8686', 'nct6775'):
+                    if key in temps:
+                        entries = temps[key]
+                        pkg = [e for e in entries
+                               if e.label in ('Package id 0', 'Tctl',
+                                              'CPU Temperature', '')]
+                        cpu_temp = (pkg[0].current if pkg
+                                    else max(e.current for e in entries))
+                        break
+        except Exception:
+            pass
+
+
+
         m       = psutil.virtual_memory()
         ram     = m.percent
         ram_sub = f'{fmt_bytes(m.used)}/{fmt_bytes(m.total)}  {ram:.0f}%'
 
         gpu = vram = 0.0
+        gpu_temp = None
         gpu_sub  = 'N/A' if _GPU_LIB is None else '0%'
         vram_sub = 'N/A' if _GPU_LIB is None else ''
 
@@ -532,6 +553,7 @@ class MonitorApp(tk.Tk):
                     g        = gs[0]
                     gpu      = g.load * 100
                     vram     = g.memoryUsed / g.memoryTotal * 100
+                    gpu_temp = g.temperature
                     gpu_sub  = f'{gpu:.0f}%'
                     vram_sub = f'{g.memoryUsed/1024:.1f}/{g.memoryTotal/1024:.0f}G  {vram:.0f}%'
             elif _GPU_LIB == 'pynvml' and _nvml:
@@ -540,14 +562,18 @@ class MonitorApp(tk.Tk):
                 mi       = _nvml.nvmlDeviceGetMemoryInfo(h)
                 gpu      = float(ut.gpu)
                 vram     = mi.used / mi.total * 100
+                gpu_temp = _nvml.nvmlDeviceGetTemperature(h, _nvml.NVML_TEMPERATURE_GPU)
                 gpu_sub  = f'{gpu:.0f}%'
                 vram_sub = f'{fmt_bytes(mi.used)}/{fmt_bytes(mi.total)}  {vram:.0f}%'
         except Exception:
             pass
 
-        cpu_sub = f'{cpu:.0f}%'
-        return cpu, cpu_sub, ram, ram_sub, gpu, gpu_sub, vram, vram_sub
+        cpu_sub = (f'{cpu_temp:.0f}°C    {cpu:.0f}%' if cpu_temp is not None
+                   else f'{cpu:.0f}%')
+        if gpu_sub not in ('N/A',) and gpu_temp is not None:
+            gpu_sub = f'{gpu_temp:.0f}°C    {gpu:.0f}%'
 
+        return cpu, cpu_sub, ram, ram_sub, gpu, gpu_sub, vram, vram_sub
     # ── 刷新循环 ──────────────────────────────────────────────────────────────
 
     def _refresh(self):
